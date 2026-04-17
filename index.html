@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IPR - Análisis de Pozos</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:'Segoe UI',system-ui,sans-serif;background:#f0f4f8;color:#1e3a5f;min-height:100vh}
+        .header{background:linear-gradient(135deg,#1a3a6b,#0d2240);border-bottom:3px solid #f5c518;padding:20px 32px;display:flex;align-items:center;gap:16px}
+        .header-icon{width:48px;height:48px;background:linear-gradient(135deg,#f5c518,#e0a800);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px}
+        .header h1{font-size:22px;font-weight:600;color:#fff}
+        .header p{font-size:13px;color:#a8c4e0;margin-top:2px}
+        .header-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+        .status-dot{width:10px;height:10px;border-radius:50%;background:#ef4444;transition:background .3s}
+        .status-dot.connected{background:#22c55e}
+        .status-text{font-size:12px;color:#a8c4e0}
+        .container{max-width:1440px;margin:0 auto;padding:24px;display:grid;grid-template-columns:400px 1fr;gap:24px}
+        @media(max-width:960px){.container{grid-template-columns:1fr}}
+        .card{background:#fff;border:1px solid #d0dce8;border-radius:16px;overflow:hidden;box-shadow:0 2px 8px rgba(26,58,107,.06)}
+        .card-header{padding:14px 20px;border-bottom:1px solid #e2eaf2;display:flex;align-items:center;gap:10px;background:#fafcfe}
+        .card-header h2{font-size:15px;font-weight:600;color:#1a3a6b}
+        .badge{font-size:11px;padding:2px 8px;border-radius:6px;font-weight:500}
+        .badge-blue{background:#dbeafe;color:#1a3a6b}.badge-green{background:#d1fae5;color:#065f46}.badge-amber{background:#fef3c7;color:#92400e}
+        .badge-realtime{background:#dcfce7;color:#166534;animation:pulse 2s infinite}
+        @keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
+        .card-body{padding:20px}
+        .form-group{margin-bottom:14px}
+        .form-group label{display:block;font-size:13px;font-weight:600;color:#1a3a6b;margin-bottom:5px}
+        .form-group .hint{font-size:11px;color:#6b8db5;margin-top:3px;line-height:1.4}
+        .input-wrapper{display:flex;align-items:center;background:#fff;border:2px solid #d0dce8;border-radius:10px;overflow:hidden;transition:border-color .2s}
+        .input-wrapper:focus-within{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+        .input-wrapper input{flex:1;background:transparent;border:none;padding:9px 12px;color:#1a3a6b;font-size:14px;font-weight:500;outline:none;width:100%}
+        .input-wrapper .unit{padding:9px 12px;font-size:11px;color:#6b8db5;background:#f0f4f8;border-left:2px solid #d0dce8;white-space:nowrap;font-weight:600}
+        .btn-calc{width:100%;padding:13px;background:linear-gradient(135deg,#f5c518,#e0a800);color:#1a3a6b;border:none;border-radius:12px;font-size:14px;font-weight:700;cursor:pointer;transition:all .2s;margin-top:6px}
+        .btn-calc:hover{background:linear-gradient(135deg,#e0a800,#c99400);transform:translateY(-1px);box-shadow:0 4px 12px rgba(245,197,24,.4)}
+        .btn-blue{background:linear-gradient(135deg,#2563eb,#1a3a6b);color:#fff}
+        .btn-blue:hover{background:linear-gradient(135deg,#1a3a6b,#0d2240);box-shadow:0 4px 12px rgba(26,58,107,.4)}
+        .btn-delete{padding:10px;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;width:100%;margin-top:6px}
+        .btn-delete:hover{background:#fca5a5}
+        .btn-compare{padding:10px;background:linear-gradient(135deg,#059669,#047857);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;width:100%;margin-top:6px}
+        .btn-compare:hover{background:linear-gradient(135deg,#047857,#065f46)}
+        .results-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+        .result-card{background:#f0f4f8;border:1px solid #d0dce8;border-radius:12px;padding:12px 14px;text-align:center}
+        .result-card.highlight{border-color:#2563eb;background:linear-gradient(135deg,#dbeafe,#eff6ff)}
+        .result-card .label{font-size:10px;color:#6b8db5;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;font-weight:600}
+        .result-card .value{font-size:20px;font-weight:700;color:#1a3a6b}
+        .result-card .value .unit-small{font-size:11px;font-weight:400;color:#6b8db5;margin-left:3px}
+        .chart-container{position:relative;width:100%;height:420px}
+        .table-wrapper{max-height:300px;overflow-y:auto;border-radius:10px;border:1px solid #d0dce8}
+        .table-wrapper::-webkit-scrollbar{width:6px}.table-wrapper::-webkit-scrollbar-track{background:#f0f4f8}.table-wrapper::-webkit-scrollbar-thumb{background:#a8c4e0;border-radius:3px}
+        table{width:100%;border-collapse:collapse;font-size:13px}
+        table thead th{position:sticky;top:0;background:#1a3a6b;color:#fff;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:9px 14px;text-align:right;z-index:1}
+        table thead th:first-child{text-align:center}
+        table tbody td{padding:7px 14px;border-bottom:1px solid #e2eaf2;text-align:right;color:#1e3a5f;font-variant-numeric:tabular-nums}
+        table tbody td:first-child{text-align:center;color:#6b8db5}
+        table tbody tr:hover{background:#f0f7ff}
+        table tbody tr.row-highlight{background:#fef9e7;font-weight:600}
+        table tbody tr.row-highlight td{color:#92400e}
+        .right-panel{display:flex;flex-direction:column;gap:24px}
+        .separator{height:2px;background:linear-gradient(90deg,#d0dce8,#f5c518,#d0dce8);margin:6px 0;border-radius:1px}
+        .pozo-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:#f0f4f8;border-bottom:1px solid #e2eaf2}
+        .pozo-input{background:#fff;border:2px solid #d0dce8;border-radius:8px;padding:6px 12px;color:#1a3a6b;font-size:14px;font-weight:500;width:170px;outline:none}
+        .pozo-input:focus{border-color:#2563eb}
+        .pozo-label{font-size:12px;color:#6b8db5;font-weight:600}
+        .history-list{max-height:260px;overflow-y:auto}
+        .history-item{display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-bottom:1px solid #e2eaf2;cursor:pointer;transition:background .15s}
+        .history-item:hover{background:#f0f7ff}
+        .history-item .name{font-size:13px;font-weight:600;color:#1a3a6b}
+        .history-item .detail{font-size:10px;color:#6b8db5;margin-top:2px}
+        .history-item .qmax{font-size:14px;font-weight:700;color:#2563eb}
+        .empty-history{padding:20px;text-align:center;color:#6b8db5;font-size:13px}
+        .btn-export{padding:7px 14px;background:#1a3a6b;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
+        .btn-export:hover{background:#0d2240}
+        .toast{position:fixed;bottom:24px;right:24px;padding:12px 20px;border-radius:10px;font-size:13px;font-weight:500;z-index:1000;transform:translateY(100px);opacity:0;transition:all .3s}
+        .toast.show{transform:translateY(0);opacity:1}
+        .toast.success{background:#1a3a6b;color:#fff;border:2px solid #f5c518}
+        .toast.error{background:#991b1b;color:#fff}
+        .toast.info{background:#2563eb;color:#fff}
+        .spinner{display:inline-block;width:14px;height:14px;border:2px solid #d0dce8;border-top-color:#2563eb;border-radius:50%;animation:spin .8s linear infinite;margin-right:6px;vertical-align:middle}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        /* Method selector */
+        .method-selector{display:flex;gap:0;border:2px solid #d0dce8;border-radius:10px;overflow:hidden;margin-bottom:14px}
+        .method-btn{flex:1;padding:9px 6px;border:none;background:#f0f4f8;color:#6b8db5;font-size:12px;font-weight:600;cursor:pointer;transition:all .2s;text-align:center}
+        .method-btn.active{background:#1a3a6b;color:#fff}
+        .method-btn:hover:not(.active){background:#dbeafe}
+        /* Fetkovitch extra fields */
+        .extra-fields{display:none;margin-top:14px;padding-top:14px;border-top:2px solid #f5c518}
+        .extra-fields.show{display:block}
+        /* Checkbox in history */
+        .compare-checkbox{width:16px;height:16px;accent-color:#2563eb;cursor:pointer;margin-right:8px;flex-shrink:0}
+        /* Compare chart */
+        .compare-chart-container{position:relative;width:100%;height:450px}
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <div class="header-icon">📊</div>
+    <div>
+        <h1>IPR — Análisis de Pozos</h1>
+        <p>Vogel · Vogel 2P · Fetkovitch · Standing — Curvas de rendimiento de afluencia</p>
+    </div>
+    <div class="header-right">
+        <div class="status-dot" id="statusDot"></div>
+        <span class="status-text" id="statusText">Conectando...</span>
+    </div>
+</div>
+
+<div class="container">
+    <!-- LEFT PANEL -->
+    <div style="display:flex;flex-direction:column;gap:20px">
+        <div class="card">
+            <div class="card-header">
+                <h2>Datos del Pozo</h2>
+                <span class="badge badge-blue">Entrada</span>
+            </div>
+            <div class="pozo-bar">
+                <span class="pozo-label">Nombre del pozo</span>
+                <input type="text" class="pozo-input" id="pozoName" placeholder="Ej: PZ-001" />
+            </div>
+            <div class="card-body">
+                <!-- Method selector -->
+                <div class="method-selector">
+                    <button class="method-btn active" onclick="setMetodo('vogel')">Vogel</button>
+                    <button class="method-btn" onclick="setMetodo('vogel2')">Vogel 2P</button>
+                    <button class="method-btn" onclick="setMetodo('fetkovitch')">Fetkovitch</button>
+                    <button class="method-btn" onclick="setMetodo('standing')">Standing</button>
+                </div>
+
+                <!-- Standard fields (Vogel, Fetkovitch, Standing) -->
+                <div id="standardFields">
+                    <div class="form-group">
+                        <label>Caudal de control del pozo</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="caudal" value="50" step="1" />
+                            <span class="unit">m³/d</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Presión estática (Pws)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="presionEstatica" value="150" step="1" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Presión dinámica (Pwf)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="presionDinamica" value="130" step="1" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Vogel 2-Point fields -->
+                <div class="extra-fields" id="vogel2Fields">
+                    <div style="font-size:12px;color:#6b8db5;font-weight:600;margin-bottom:10px">Control 1</div>
+                    <div class="form-group">
+                        <label>Caudal control 1 (Q₁)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="caudal2p_1" value="50" step="1" />
+                            <span class="unit">m³/d</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Presión dinámica 1 (Pwf₁)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="presion2p_1" value="130" step="1" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                    </div>
+                    <div style="font-size:12px;color:#6b8db5;font-weight:600;margin-bottom:10px;margin-top:10px">Control 2</div>
+                    <div class="form-group">
+                        <label>Caudal control 2 (Q₂)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="caudal2p_2" value="80" step="1" />
+                            <span class="unit">m³/d</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Presión dinámica 2 (Pwf₂)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="presion2p_2" value="100" step="1" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Pws calculada</label>
+                        <div class="input-wrapper" style="background:#f0f4f8">
+                            <input type="text" id="pwsCalculada" readonly style="color:#2563eb;font-weight:700" placeholder="Se calcula automáticamente" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                        <div class="hint">Presión estática calculada a partir de los dos puntos de control</div>
+                    </div>
+                </div>
+
+                <!-- Standing extra: Pb -->
+                <div class="extra-fields" id="standingFields">
+                    <div class="form-group">
+                        <label>Presión de burbuja (Pb)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="presionBurbuja" value="120" step="1" />
+                            <span class="unit">kg/cm²</span>
+                        </div>
+                        <div class="hint">Presión de saturación del yacimiento</div>
+                    </div>
+                </div>
+
+                <!-- Fetkovitch extra: n -->
+                <div class="extra-fields" id="fetkovitchFields">
+                    <div class="form-group">
+                        <label>Exponente n</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="exponenteN" value="1" step="0.1" min="0.5" max="1" />
+                            <span class="unit">0.5 - 1.0</span>
+                        </div>
+                        <div class="hint">n=1 flujo laminar · n=0.5 flujo turbulento</div>
+                    </div>
+                </div>
+
+                <div class="separator"></div>
+
+                <div class="form-group">
+                    <label>Contrapresión de trabajo</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="contrapresion" value="10" step="1" />
+                        <span class="unit">kg/cm²</span>
+                    </div>
+                    <div class="hint">Secundaria ≈ 20 kg/cm² · Primaria ≈ 10 kg/cm²</div>
+                </div>
+                <div class="form-group">
+                    <label>Corte de agua (BSW)</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="corteAgua" value="90" step="1" min="0" max="100" />
+                        <span class="unit">%</span>
+                    </div>
+                </div>
+
+                <button class="btn-calc" onclick="calcularYGuardar()">Calcular y Guardar</button>
+                <button class="btn-calc btn-blue" onclick="nuevoPozo()">+ Nuevo Pozo</button>
+                <button class="btn-delete" id="btnEliminar" onclick="eliminarPozo()" style="display:none">Eliminar este pozo</button>
+            </div>
+        </div>
+
+        <!-- Pozos en la nube -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Pozos en la Nube</h2>
+                <span class="badge badge-realtime">En tiempo real</span>
+            </div>
+            <div class="history-list" id="historyList">
+                <div class="empty-history"><span class="spinner"></span> Cargando pozos...</div>
+            </div>
+            <div style="padding:10px 16px;border-top:1px solid #e2eaf2">
+                <button class="btn-compare" onclick="compararSeleccionados()">Comparar seleccionados</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="right-panel">
+        <div class="card">
+            <div class="card-header">
+                <h2>Resultados</h2>
+                <span class="badge badge-green" id="badgeMetodo">Vogel</span>
+            </div>
+            <div class="card-body">
+                <div class="results-grid">
+                    <div class="result-card highlight">
+                        <div class="label">Qmax (AOF)</div>
+                        <div class="value"><span id="resQmax">—</span><span class="unit-small">m³/d</span></div>
+                    </div>
+                    <div class="result-card">
+                        <div class="label">Q Trabajo</div>
+                        <div class="value"><span id="resQtrabajo">—</span><span class="unit-small">m³/d</span></div>
+                    </div>
+                    <div class="result-card">
+                        <div class="label">Q Neta (Petróleo)</div>
+                        <div class="value"><span id="resQneta">—</span><span class="unit-small">m³/d</span></div>
+                    </div>
+                    <div class="result-card">
+                        <div class="label">Índice Productividad</div>
+                        <div class="value"><span id="resIP">—</span><span class="unit-small">m³/d/kg</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Curva IPR</h2>
+                <button class="btn-export" onclick="exportarCSV()">Exportar CSV</button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container"><canvas id="iprChart"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Compare chart -->
+        <div class="card" id="compareCard" style="display:none">
+            <div class="card-header">
+                <h2>Comparación de Pozos</h2>
+                <button class="btn-export" onclick="document.getElementById('compareCard').style.display='none'">Cerrar</button>
+            </div>
+            <div class="card-body">
+                <div class="compare-chart-container"><canvas id="compareChart"></canvas></div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+    // ========== FIREBASE ==========
+    firebase.initializeApp({
+        apiKey:"AIzaSyBm4qNYU1S8slqC-DS159HTn_qY5-Ql3Wo",authDomain:"desarollo-lhce.firebaseapp.com",
+        projectId:"desarollo-lhce",storageBucket:"desarollo-lhce.firebasestorage.app",
+        messagingSenderId:"383860120141",appId:"1:383860120141:web:c71875f47a3542034fda04"
+    });
+    const db = firebase.firestore();
+    const pozosRef = db.collection('pozos');
+
+    let chart = null, compareChart = null, pozoActualId = null, pozosCache = {}, metodoActual = 'vogel';
+
+    function setConnected(c){const d=document.getElementById('statusDot'),t=document.getElementById('statusText');if(c){d.classList.add('connected');t.textContent='Conectado a Firebase'}else{d.classList.remove('connected');t.textContent='Sin conexión'}}
+    function showToast(m,type='success'){const t=document.getElementById('toast');t.textContent=m;t.className='toast '+type+' show';setTimeout(()=>t.classList.remove('show'),3000)}
+
+    // ========== METHOD SELECTOR ==========
+    function setMetodo(m) {
+        metodoActual = m;
+        document.querySelectorAll('.method-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+        document.getElementById('standingFields').classList.toggle('show', m === 'standing');
+        document.getElementById('fetkovitchFields').classList.toggle('show', m === 'fetkovitch');
+        document.getElementById('vogel2Fields').classList.toggle('show', m === 'vogel2');
+        // Show/hide standard fields vs vogel2 fields
+        document.getElementById('standardFields').style.display = (m === 'vogel2') ? 'none' : 'block';
+        const label = m === 'vogel2' ? 'Vogel 2P' : m.charAt(0).toUpperCase() + m.slice(1);
+        document.getElementById('badgeMetodo').textContent = label;
+    }
+
+    // ========== IPR CALCULATIONS ==========
+    function calcVogel(Qmax, Pwf, Pws) {
+        return Qmax * (1 - 0.2 * (Pwf/Pws) - 0.8 * Math.pow(Pwf/Pws, 2));
+    }
+
+    function calcFetkovitch(C, Pwf, Pws, n) {
+        return C * Math.pow(Pws*Pws - Pwf*Pwf, n);
+    }
+
+    function calcStanding(J, Pwf, Pws, Pb) {
+        const Qb = J * (Pws - Pb);
+        if (Pwf >= Pb) {
+            return J * (Pws - Pwf);
+        } else {
+            return Qb + (J*Pb/1.8) * (1 - 0.2*(Pwf/Pb) - 0.8*Math.pow(Pwf/Pb, 2));
+        }
+    }
+
+    function generarCurva(metodo, params) {
+        const {Pws, Qmax, C, n, Pb, J} = params;
+        const puntos = [];
+        const steps = 40;
+        for (let i = 0; i <= steps; i++) {
+            const P = Pws * i / steps;
+            let Q = 0;
+            if (metodo === 'vogel' || metodo === 'vogel2') {
+                Q = calcVogel(Qmax, P, Pws);
+            } else if (metodo === 'fetkovitch') {
+                Q = calcFetkovitch(C, P, Pws, n);
+            } else if (metodo === 'standing') {
+                Q = calcStanding(J, P, Pws, Pb);
+            }
+            puntos.push({ presion: P, caudal: Math.max(0, Q) });
+        }
+        return puntos;
+    }
+
+    // ========== VOGEL 2-POINT SOLVER ==========
+    // Given two test points (Q1,Pwf1) and (Q2,Pwf2), find Pws numerically.
+    // Vogel: Q = Qmax * [1 - 0.2*(Pwf/Pws) - 0.8*(Pwf/Pws)²]
+    // Dividing Q1/Q2 eliminates Qmax:
+    //   Q1/Q2 = [1 - 0.2*(Pwf1/Pws) - 0.8*(Pwf1/Pws)²] / [1 - 0.2*(Pwf2/Pws) - 0.8*(Pwf2/Pws)²]
+    // We solve: f(Pws) = Q1*V(Pwf2,Pws) - Q2*V(Pwf1,Pws) = 0
+    function vogelFactor(Pwf, Pws) {
+        const r = Pwf / Pws;
+        return 1 - 0.2 * r - 0.8 * r * r;
+    }
+
+    function solveVogel2P(Q1, Pwf1, Q2, Pwf2) {
+        // Pws must be greater than max(Pwf1, Pwf2)
+        const PwfMax = Math.max(Pwf1, Pwf2);
+        let lo = PwfMax * 1.001;
+        let hi = PwfMax * 20;
+
+        // f(Pws) = Q1 * V(Pwf2,Pws) - Q2 * V(Pwf1,Pws)
+        function f(Pws) {
+            return Q1 * vogelFactor(Pwf2, Pws) - Q2 * vogelFactor(Pwf1, Pws);
+        }
+
+        // Bisection method
+        let fLo = f(lo), fHi = f(hi);
+
+        // Expand hi if needed
+        for (let i = 0; i < 20 && fLo * fHi > 0; i++) {
+            hi *= 2;
+            fHi = f(hi);
+        }
+
+        if (fLo * fHi > 0) return null; // No solution found
+
+        for (let i = 0; i < 200; i++) {
+            const mid = (lo + hi) / 2;
+            const fMid = f(mid);
+            if (Math.abs(fMid) < 1e-10 || (hi - lo) < 1e-8) return mid;
+            if (fLo * fMid < 0) { hi = mid; fHi = fMid; }
+            else { lo = mid; fLo = fMid; }
+        }
+        return (lo + hi) / 2;
+    }
+
+    function calcular() {
+        const Pcontrapresion = parseFloat(document.getElementById('contrapresion').value);
+        const BSW = parseFloat(document.getElementById('corteAgua').value);
+
+        let Q, Pws, Pwf;
+        let Qmax, Qtrabajo, C, n_val, Pb;
+        let params = {};
+
+        // ---- Vogel 2-Point mode ----
+        if (metodoActual === 'vogel2') {
+            const Q1 = parseFloat(document.getElementById('caudal2p_1').value);
+            const Pwf1 = parseFloat(document.getElementById('presion2p_1').value);
+            const Q2 = parseFloat(document.getElementById('caudal2p_2').value);
+            const Pwf2 = parseFloat(document.getElementById('presion2p_2').value);
+
+            if (!Q1 || !Q2 || !Pwf1 || !Pwf2) { alert('Completá los 4 campos de los dos controles.'); return null; }
+            if (Q1 === Q2 && Pwf1 === Pwf2) { alert('Los dos puntos de control deben ser diferentes.'); return null; }
+
+            Pws = solveVogel2P(Q1, Pwf1, Q2, Pwf2);
+            if (!Pws || Pws <= 0 || !isFinite(Pws)) { alert('No se pudo calcular la Pws. Verificá que los datos sean consistentes con el modelo de Vogel.'); return null; }
+
+            document.getElementById('pwsCalculada').value = Pws.toFixed(2);
+
+            // Use first point to get Qmax
+            Qmax = Q1 / vogelFactor(Pwf1, Pws);
+            Qtrabajo = calcVogel(Qmax, Pcontrapresion, Pws);
+            params = { Pws, Qmax };
+
+            // Set Q and Pwf for display (use first control point)
+            Q = Q1;
+            Pwf = Pwf1;
+
+        } else {
+            // Standard modes: read from standard fields
+            Q = parseFloat(document.getElementById('caudal').value);
+            Pws = parseFloat(document.getElementById('presionEstatica').value);
+            Pwf = parseFloat(document.getElementById('presionDinamica').value);
+
+            if (!Q || !Pws || !Pwf || Pws <= 0) { alert('Completá todos los campos con valores válidos.'); return null; }
+            if (Pwf >= Pws) { alert('La presión dinámica debe ser menor que la estática.'); return null; }
+        }
+
+        if (metodoActual === 'vogel') {
+            Qmax = Q / (1 - 0.2*(Pwf/Pws) - 0.8*Math.pow(Pwf/Pws, 2));
+            Qtrabajo = calcVogel(Qmax, Pcontrapresion, Pws);
+            params = { Pws, Qmax };
+        } else if (metodoActual === 'fetkovitch') {
+            n_val = parseFloat(document.getElementById('exponenteN').value) || 1;
+            C = Q / Math.pow(Pws*Pws - Pwf*Pwf, n_val);
+            Qmax = C * Math.pow(Pws*Pws, n_val);
+            Qtrabajo = calcFetkovitch(C, Pcontrapresion, Pws, n_val);
+            params = { Pws, Qmax, C, n: n_val };
+        } else if (metodoActual === 'standing') {
+            Pb = parseFloat(document.getElementById('presionBurbuja').value) || Pws * 0.8;
+            // Standing uses J (productivity index)
+            // If test point Pwf >= Pb: J = Q / (Pws - Pwf)
+            // If test point Pwf < Pb: solve from Vogel zone
+            let J_standing;
+            if (Pwf >= Pb) {
+                J_standing = Q / (Pws - Pwf);
+            } else {
+                const Qb_est = Q; // approximate
+                J_standing = Q / ((Pws - Pb) + (Pb/1.8)*(1 - 0.2*(Pwf/Pb) - 0.8*Math.pow(Pwf/Pb, 2)));
+            }
+            // Qmax = Qb + J*Pb/1.8 where Qb = J*(Pws-Pb)
+            Qmax = J_standing * (Pws - Pb) + J_standing * Pb / 1.8;
+            Qtrabajo = calcStanding(J_standing, Pcontrapresion, Pws, Pb);
+            params = { Pws, Qmax, Pb, J: J_standing };
+        }
+
+        const Qneta = Qtrabajo - (BSW/100) * Qtrabajo;
+        const IP = Q / (Pws - Pwf);
+        const puntos = generarCurva(metodoActual, params);
+
+        document.getElementById('resQmax').textContent = Qmax.toFixed(1);
+        document.getElementById('resQtrabajo').textContent = Qtrabajo.toFixed(1);
+        document.getElementById('resQneta').textContent = Qneta.toFixed(1);
+        document.getElementById('resIP').textContent = IP.toFixed(2);
+
+        // For vogel2, pass both control points to the chart
+        let extraPoints = null;
+        if (metodoActual === 'vogel2') {
+            const Q2 = parseFloat(document.getElementById('caudal2p_2').value);
+            const Pwf2 = parseFloat(document.getElementById('presion2p_2').value);
+            extraPoints = { Q2, Pwf2 };
+        }
+        updateChart(puntos, Qmax, Pws, Qtrabajo, Pcontrapresion, Pwf, Q, extraPoints);
+
+        return { Q, Pws, Pwf, Pcontrapresion, BSW, Qmax, Qtrabajo, Qneta, IP,
+                 metodo: metodoActual === 'vogel2' ? 'vogel2' : metodoActual,
+                 exponenteN: n_val || null,
+                 presionBurbuja: Pb || null,
+                 C: C || null,
+                 J: params.J || null,
+                 pwsCalculada: metodoActual === 'vogel2' ? Pws : null,
+                 Q2: metodoActual === 'vogel2' ? parseFloat(document.getElementById('caudal2p_2').value) : null,
+                 Pwf2: metodoActual === 'vogel2' ? parseFloat(document.getElementById('presion2p_2').value) : null };
+    }
+
+    // ========== NEW / SAVE / DELETE ==========
+    function nuevoPozo() {
+        pozoActualId = null;
+        document.getElementById('pozoName').value = '';
+        document.getElementById('caudal').value = '50';
+        document.getElementById('presionEstatica').value = '150';
+        document.getElementById('presionDinamica').value = '130';
+        document.getElementById('contrapresion').value = '10';
+        document.getElementById('corteAgua').value = '90';
+        document.getElementById('btnEliminar').style.display = 'none';
+        document.getElementById('caudal2p_1').value = '50';
+        document.getElementById('presion2p_1').value = '130';
+        document.getElementById('caudal2p_2').value = '80';
+        document.getElementById('presion2p_2').value = '100';
+        document.getElementById('pwsCalculada').value = '';
+        ['resQmax','resQtrabajo','resQneta','resIP'].forEach(id => document.getElementById(id).textContent = '—');
+        showToast('Formulario limpio', 'info');
+    }
+
+    async function calcularYGuardar() {
+        const nombre = document.getElementById('pozoName').value.trim();
+        if (!nombre) { alert('Ingresá un nombre para el pozo.'); document.getElementById('pozoName').focus(); return; }
+        const r = calcular();
+        if (!r) return;
+
+        const datos = {
+            nombre, caudal: r.Q, presionEstatica: r.Pws, presionDinamica: r.Pwf,
+            contrapresion: r.Pcontrapresion, corteAgua: r.BSW, qmax: r.Qmax,
+            qtrabajo: r.Qtrabajo, qneta: r.Qneta, ip: r.IP, metodo: r.metodo,
+            exponenteN: r.exponenteN, presionBurbuja: r.presionBurbuja, C: r.C, J: r.J,
+            pwsCalculada: r.pwsCalculada || null,
+            Q2: r.Q2 || null, Pwf2: r.Pwf2 || null,
+            fecha: new Date().toISOString()
+        };
+
+        try {
+            if (pozoActualId) {
+                await pozosRef.doc(pozoActualId).update(datos);
+                showToast('Pozo "' + nombre + '" actualizado');
+            } else {
+                const ref = await pozosRef.add(datos);
+                pozoActualId = ref.id;
+                showToast('Pozo "' + nombre + '" guardado');
+            }
+            document.getElementById('btnEliminar').style.display = 'block';
+        } catch (e) { showToast('Error: ' + e.message, 'error'); }
+    }
+
+    async function eliminarPozo() {
+        if (!pozoActualId) return;
+        const n = document.getElementById('pozoName').value;
+        if (!confirm('Eliminar pozo "' + n + '"?')) return;
+        try {
+            await pozosRef.doc(pozoActualId).delete();
+            pozoActualId = null;
+            document.getElementById('btnEliminar').style.display = 'none';
+            showToast('Pozo "' + n + '" eliminado');
+        } catch (e) { showToast('Error: ' + e.message, 'error'); }
+    }
+
+    function cargarPozo(id) {
+        const d = pozosCache[id];
+        if (!d) return;
+        pozoActualId = id;
+        document.getElementById('pozoName').value = d.nombre || '';
+        document.getElementById('caudal').value = d.caudal;
+        document.getElementById('presionEstatica').value = d.presionEstatica;
+        document.getElementById('presionDinamica').value = d.presionDinamica;
+        document.getElementById('contrapresion').value = d.contrapresion;
+        document.getElementById('corteAgua').value = d.corteAgua;
+        document.getElementById('btnEliminar').style.display = 'block';
+
+        // Set method
+        const m = d.metodo || 'vogel';
+        metodoActual = m;
+        document.querySelectorAll('.method-btn').forEach(b => {
+            const btnText = b.textContent.toLowerCase().replace(' ', '');
+            const mNorm = m.replace(' ', '');
+            b.classList.toggle('active', btnText === mNorm || (m === 'vogel2' && b.textContent === 'Vogel 2P'));
+        });
+        document.getElementById('standingFields').classList.toggle('show', m === 'standing');
+        document.getElementById('fetkovitchFields').classList.toggle('show', m === 'fetkovitch');
+        document.getElementById('vogel2Fields').classList.toggle('show', m === 'vogel2');
+        document.getElementById('standardFields').style.display = (m === 'vogel2') ? 'none' : 'block';
+        const label = m === 'vogel2' ? 'Vogel 2P' : m.charAt(0).toUpperCase() + m.slice(1);
+        document.getElementById('badgeMetodo').textContent = label;
+
+        if (d.exponenteN) document.getElementById('exponenteN').value = d.exponenteN;
+        if (d.presionBurbuja) document.getElementById('presionBurbuja').value = d.presionBurbuja;
+
+        // Restore vogel2 fields
+        if (m === 'vogel2') {
+            document.getElementById('caudal2p_1').value = d.caudal || '';
+            document.getElementById('presion2p_1').value = d.presionDinamica || '';
+            document.getElementById('caudal2p_2').value = d.Q2 || '';
+            document.getElementById('presion2p_2').value = d.Pwf2 || '';
+            if (d.pwsCalculada) document.getElementById('pwsCalculada').value = d.pwsCalculada.toFixed ? d.pwsCalculada.toFixed(2) : d.pwsCalculada;
+        }
+
+        calcular();
+        showToast('Pozo "' + d.nombre + '" cargado', 'info');
+    }
+
+    // ========== REAL-TIME LISTENER ==========
+    const metodoBadge = { vogel: 'V', vogel2: '2P', fetkovitch: 'F', standing: 'S' };
+    const metodoColor = { vogel: '#2563eb', vogel2: '#7c3aed', fetkovitch: '#059669', standing: '#d97706' };
+
+    pozosRef.orderBy('fecha', 'desc').onSnapshot(snap => {
+        setConnected(true);
+        const c = document.getElementById('historyList');
+        if (snap.empty) { c.innerHTML = '<div class="empty-history">No hay pozos guardados.</div>'; return; }
+
+        pozosCache = {};
+        let html = '';
+        snap.forEach(doc => {
+            const d = doc.data();
+            pozosCache[doc.id] = d;
+            const fecha = d.fecha ? new Date(d.fecha).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'}) : '';
+            const m = d.metodo || 'vogel';
+            const isActive = doc.id === pozoActualId;
+            html += '<div class="history-item" style="' + (isActive ? 'background:#f0f7ff;border-left:3px solid #2563eb;' : '') + '">' +
+                '<input type="checkbox" class="compare-checkbox" data-id="' + doc.id + '" onclick="event.stopPropagation()">' +
+                '<div style="flex:1" onclick="cargarPozo(\'' + doc.id + '\')">' +
+                '<div class="name">' + (d.nombre||'Sin nombre') +
+                ' <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:' + (metodoColor[m]||'#999') + ';color:#fff">' + (metodoBadge[m]||'?') + '</span></div>' +
+                '<div class="detail">Pws:' + (d.pwsCalculada ? d.pwsCalculada.toFixed(1) : d.presionEstatica) + ' BSW:' + d.corteAgua + '% ' + fecha + '</div>' +
+                '</div>' +
+                '<span class="qmax">' + (d.qmax?d.qmax.toFixed(0):'—') + '</span>' +
+                '</div>';
+        });
+        c.innerHTML = html;
+    }, e => { setConnected(false); showToast('Error: ' + e.message, 'error'); });
+
+    // ========== COMPARE SELECTED WELLS ==========
+    function compararSeleccionados() {
+        const checks = document.querySelectorAll('.compare-checkbox:checked');
+        if (checks.length < 2) { showToast('Seleccioná al menos 2 pozos para comparar', 'error'); return; }
+
+        const colores = ['#2563eb','#f5c518','#ef4444','#22c55e','#8b5cf6','#ec4899','#f97316','#06b6d4'];
+        const datasets = [];
+
+        checks.forEach((cb, idx) => {
+            const id = cb.dataset.id;
+            const d = pozosCache[id];
+            if (!d) return;
+
+            const m = d.metodo || 'vogel';
+            let params = { Pws: d.pwsCalculada || d.presionEstatica, Qmax: d.qmax };
+            if (m === 'fetkovitch') { params.C = d.C; params.n = d.exponenteN || 1; }
+            if (m === 'standing') { params.Pb = d.presionBurbuja || d.presionEstatica * 0.8; params.J = d.J || d.ip; }
+
+            const puntos = generarCurva(m, params);
+            const color = colores[idx % colores.length];
+
+            datasets.push({
+                label: d.nombre + ' (' + m.charAt(0).toUpperCase() + ')',
+                data: puntos.map(p => ({x: p.caudal, y: p.presion})),
+                showLine: true,
+                borderColor: color,
+                backgroundColor: 'transparent',
+                borderWidth: 2.5,
+                pointRadius: 0,
+                tension: 0.4
+            });
+        });
+
+        // Show compare card
+        document.getElementById('compareCard').style.display = 'block';
+        const ctx = document.getElementById('compareChart').getContext('2d');
+        if (compareChart) compareChart.destroy();
+
+        compareChart = new Chart(ctx, {
+            type: 'scatter',
+            data: { datasets },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#1a3a6b', usePointStyle: true, padding: 14, font:{weight:'600'} } },
+                    tooltip: {
+                        backgroundColor:'#1a3a6b',borderColor:'#f5c518',borderWidth:2,titleColor:'#fff',bodyColor:'#e2eaf2',
+                        callbacks:{ label: c => c.dataset.label + ' | Q:' + c.parsed.x.toFixed(1) + ' P:' + c.parsed.y.toFixed(1) }
+                    }
+                },
+                scales: {
+                    x:{title:{display:true,text:'Caudal (m³/d)',color:'#1a3a6b',font:{weight:'600'}},grid:{color:'#e2eaf2'},ticks:{color:'#6b8db5'},min:0},
+                    y:{title:{display:true,text:'Presión (kg/cm²)',color:'#1a3a6b',font:{weight:'600'}},grid:{color:'#e2eaf2'},ticks:{color:'#6b8db5'},min:0}
+                }
+            }
+        });
+
+        document.getElementById('compareCard').scrollIntoView({behavior:'smooth'});
+        showToast(checks.length + ' pozos comparados');
+    }
+
+    // ========== CHART ==========
+    function updateChart(puntos, Qmax, Pws, Qtrabajo, Pcontrapresion, Pwf, Qcontrol, extraPoints) {
+        const ctx = document.getElementById('iprChart').getContext('2d');
+        if (chart) chart.destroy();
+        const color = metodoColor[metodoActual] || '#2563eb';
+
+        chart = new Chart(ctx, {
+            type:'scatter',
+            data:{datasets:[
+                {label:'Curva IPR ('+metodoActual.charAt(0).toUpperCase()+metodoActual.slice(1)+')',data:puntos.map(p=>({x:p.caudal,y:p.presion})),showLine:true,borderColor:color,backgroundColor:color+'15',borderWidth:3,pointRadius:0,fill:true,tension:.4},
+                {label: extraPoints ? 'Control 1' : 'Punto de control',data:[{x:Qcontrol,y:Pwf}],pointRadius:9,pointBackgroundColor:'#f5c518',pointBorderColor:'#1a3a6b',pointBorderWidth:2},
+                ...(extraPoints ? [{label:'Control 2',data:[{x:extraPoints.Q2,y:extraPoints.Pwf2}],pointRadius:9,pointBackgroundColor:'#22c55e',pointBorderColor:'#1a3a6b',pointBorderWidth:2}] : []),
+                {label:'Punto de trabajo',data:[{x:Qtrabajo,y:Pcontrapresion}],pointRadius:9,pointBackgroundColor:'#1a3a6b',pointBorderColor:'#f5c518',pointBorderWidth:2},
+                {label:'AOF (Qmax)',data:[{x:Qmax,y:0}],pointRadius:9,pointBackgroundColor:'#ef4444',pointBorderColor:'#fff',pointBorderWidth:2}
+            ]},
+            options:{responsive:true,maintainAspectRatio:false,
+                plugins:{legend:{labels:{color:'#1a3a6b',usePointStyle:true,padding:14,font:{weight:'600'}}},
+                    tooltip:{backgroundColor:'#1a3a6b',borderColor:'#f5c518',borderWidth:2,titleColor:'#fff',bodyColor:'#e2eaf2',
+                        callbacks:{label:c=>'Q:'+c.parsed.x.toFixed(1)+' m³/d | P:'+c.parsed.y.toFixed(1)+' kg/cm²'}}},
+                scales:{x:{title:{display:true,text:'Caudal (m³/d)',color:'#1a3a6b',font:{weight:'600'}},grid:{color:'#e2eaf2'},ticks:{color:'#6b8db5'},min:0},
+                    y:{title:{display:true,text:'Presión (kg/cm²)',color:'#1a3a6b',font:{weight:'600'}},grid:{color:'#e2eaf2'},ticks:{color:'#6b8db5'},min:0}}}
+        });
+    }
+
+    function exportarCSV() {
+        if (!chart) return;
+        const data = chart.data.datasets[0].data;
+        let csv = 'Presion_kgcm2,Caudal_m3d\n';
+        data.forEach(p=>{csv+=p.y.toFixed(2)+','+p.x.toFixed(2)+'\n'});
+        const b = new Blob([csv],{type:'text/csv'});
+        const u = URL.createObjectURL(b);
+        const a = document.createElement('a');
+        a.href=u;a.download='IPR_'+(document.getElementById('pozoName').value||'pozo')+'.csv';a.click();
+        URL.revokeObjectURL(u);
+    }
+</script>
+</body>
+</html>
